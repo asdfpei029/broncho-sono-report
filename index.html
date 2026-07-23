@@ -1,0 +1,2036 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PulmoGen 報告產生器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss-browser/4.3.2/index.global.min.js" crossorigin></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+
+// --- Minimal inline icon set (replaces lucide-react for a dependency-free,
+// single-file build). Same call signature: <IconName size={18} className="..."/>
+const Icon = ({ size = 18, className = '', children, viewBox = '0 0 24 24' }) => (
+  <svg
+    width={size} height={size} viewBox={viewBox} fill="none"
+    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+    className={className}
+  >
+    {children}
+  </svg>
+);
+
+const Clipboard = (p) => <Icon {...p}><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/></Icon>;
+const FileText = (p) => <Icon {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6M9 9h1"/></Icon>;
+const Activity = (p) => <Icon {...p}><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></Icon>;
+const Stethoscope = (p) => <Icon {...p}><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></Icon>;
+const Syringe = (p) => <Icon {...p}><path d="m18 2 4 4"/><path d="m17 7 3-3"/><path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5"/><path d="m9 11 4 4"/><path d="m5 19-3 3"/><path d="m14 4 6 6"/></Icon>;
+const CheckCircle = (p) => <Icon {...p}><path d="M21.8 10A10 10 0 1 1 17 3.3"/><path d="m9 11 3 3L22 4"/></Icon>;
+const RotateCcw = (p) => <Icon {...p}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></Icon>;
+const Layout = (p) => <Icon {...p}><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></Icon>;
+const PlusSquare = (p) => <Icon {...p}><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></Icon>;
+const MinusSquare = (p) => <Icon {...p}><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/></Icon>;
+const X = (p) => <Icon {...p}><path d="M18 6 6 18M6 6l12 12"/></Icon>;
+const Plus = (p) => <Icon {...p}><path d="M5 12h14M12 5v14"/></Icon>;
+const Trash2 = (p) => <Icon {...p}><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/></Icon>;
+const Split = (p) => <Icon {...p}><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22V12"/><path d="M3 3l7.5 7.5M21 3l-7.5 7.5"/></Icon>;
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('pleural');
+  const [copied, setCopied] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const version = "1.10.0";
+
+  // --- 翻譯字典 (Translation Maps) ---
+  
+  const bronchTranslationMap = {
+    "正常": "No endobronchial lesion",
+    "Intact": "No endobronchial lesion",
+    "未檢查": "Not checked",
+    "Not checked": "Not checked",
+    "發炎": "mucosal inflammation",
+    "紅腫": "mucosal erythema",
+    "充血": "mucosal congestion",
+    "濃痰": "purulent secretion",
+    "黏液痰": "mucoid secretion",
+    "炭沉": "anthracosis pigmentation",
+    "腫瘤": "endobronchial tumor",
+    "阻塞": "obstruction",
+    "外壓": "extrinsic compression",
+    "狹窄": "luminal stenosis",
+    "易出血": "easy touch bleeding",
+    "肉芽": "granulation tissue",
+    "結構扭曲": "distorted architecture",
+    "出血": "fresh blood coating",
+    "不規則": "irregular mucosal surface",
+    "息肉": "polypoid lesion",
+    "潰瘍": "ulceration",
+    "浸潤": "mucosal infiltration",
+    "黏液栓": "mucus plugging",
+    "痰栓": "mucus plugging",
+    "異物": "foreign body",
+    "氣管軟化": "tracheobronchomalacia (TBM)",
+    "軟化症": "tracheobronchomalacia (TBM)",
+    "動態塌陷": "excessive dynamic airway collapse (EDAC)",
+    "舊血塊": "old blood clot",
+    "血塊": "old blood clot",
+    "支架": "stent in situ",
+    "支氣管擴張": "bronchiectatic change",
+    "吻合處": "surgical anastomosis",
+    "吻合口": "surgical anastomosis",
+    "縫線肉芽腫": "suture granuloma",
+    "肉芽腫": "suture granuloma",
+  };
+
+  const echoTranslationMap = {
+    "肺塌陷": "lung collapse",
+    "實變": "lung consolidation",
+    "厚壁": "pleural thickening",
+    "組織化": "organized changes",
+    "氣胸": "suspicious pneumothorax",
+    "心包膜": "pericardial effusion",
+    "腹水": "ascites",
+    "纖維": "fibrin deposition",
+    "沾黏": "adhesion bands",
+    "空氣支氣管": "air-bronchogram",
+    "橫膈上升": "diaphragm elevation/eventration",
+    "橫膈麻痺": "diaphragmatic paralysis",
+    "彗星尾": "comet-tail artifact (B-lines)",
+    "皮下氣腫": "subcutaneous emphysema",
+    "漂浮徵": "swirling debris (plankton sign)",
+  };
+
+  const commonTranslationMap = {
+    "平順": "smoothly",
+    "咳嗽": "with intermittent coughing",
+    "不配合": "poorly due to patient not cooperative",
+    "無法配合": "poorly due to patient not cooperative"
+  };
+
+  // --- Mappings & Options ---
+  
+  const pleuralNatureOptions = [
+    "non-septated simple", "non-septated complex", "septated", "multi-loculated", 
+    "organized", "homogeneous", "heterogeneous", "anechoic", "hyperechoic debris"
+  ];
+
+  const effusionAmountOptions = [
+    "massive", "moderate", "small", "minimal", "trace"
+  ];
+
+  const echoFindingSuggestions = [
+    'lung collapse',
+    'lung consolidation with air-bronchogram',
+    'pleural thickening',
+    'fibrin deposition',
+    'absence of lung sliding sign (pneumothorax)',
+    'pericardial effusion',
+    'ascites',
+    'diaphragm elevation/eventration',
+    'diaphragmatic paralysis',
+    'comet-tail artifact (B-lines)',
+    'subcutaneous emphysema',
+    'swirling debris (plankton sign)',
+  ];
+
+  // CP-EBUS (convex probe) lymph node characterization — shape/margin/
+  // echogenicity/CNS/CHS are the features most consistently cited in the
+  // literature as associated with malignancy.
+  const ebusLymphNodeOptions = [
+    'homogeneous echogenicity',
+    'heterogeneous echogenicity',
+    'round shape',
+    'oval shape',
+    'distinct margin',
+    'indistinct margin',
+    'coagulation necrosis sign (CNS) present',
+    'central hilar structure (CHS) present',
+    'absence of central hilar structure (CHS)',
+  ];
+
+  // Radial EBUS (peripheral lesion) probe-image classification — concentric
+  // vs eccentric pattern, air bronchogram, and the Blizzard/snowstorm signs
+  // used for ground-glass/peripheral nodule characterization. These are a
+  // different exam (miniprobe within/adjacent to a peripheral lesion), not
+  // lymph node features, so they're kept separate from ebusLymphNodeOptions.
+  const ebusRadialOptions = [
+    'concentric pattern',
+    'eccentric / non-concentric pattern',
+    'air bronchogram present within lesion',
+    'air bronchogram absent',
+    'snowstorm appearance (normal aerated lung)',
+    'blizzard sign (c/w ground-glass opacity)',
+  ];
+
+  // Standard EBUS-accessible nodal stations (IASLC lymph node map).
+  const ebusStationOptions = [
+    'Station 2R (Upper paratracheal, right)',
+    'Station 2L (Upper paratracheal, left)',
+    'Station 4R (Lower paratracheal, right)',
+    'Station 4L (Lower paratracheal, left)',
+    'Station 7 (Subcarinal)',
+    'Station 10R (Hilar, right)',
+    'Station 10L (Hilar, left)',
+    'Station 11R (Interlobar, right)',
+    'Station 11L (Interlobar, left)',
+  ];
+  
+  const pleuralLineOptions = [
+    "posterior axillary line", "mid-axillary line", "anterior axillary line", 
+    "mid-scapular line", "para-vertebral line", "mid-clavicular line"
+  ];
+
+  const fluidColorOptions = [
+    "serosanguinous", "yellowish", "turbid", "bloody", "chylous", 
+    "pus-like", "straw-colored", "clear", "reddish", "dark-red", "tea-colored"
+  ];
+
+  const procedureToleranceOptions = [
+    "smoothly", 
+    "with intermittent coughing", 
+    "with mild chest discomfort", 
+    "poorly due to severe coughing",
+    "poorly due to dyspnea",
+    "poorly due to patient not cooperative",
+    "with desaturation but recovered"
+  ];
+
+  const postOpEchoOptions = [
+    "minimal residual effusion",
+    "no residual effusion",
+    "lung re-expansion",
+    "catheter in good position",
+    "air echo (suspected pneumothorax)",
+    "decreased amount of effusion"
+  ];
+
+  const noProcReasonOptions = [
+    "small amount of fluid",
+    "risky location (near vital organs)",
+    "coagulopathy",
+    "patient refusal",
+    "patient not cooperative", 
+    "unstable vital signs",
+    "severe coughing"
+  ];
+
+  const recommendationOptions = [
+    "Closely follow up patient's clinical condition.",
+    "Follow up Chest X-ray.",
+    "Follow up Chest Sonography.",
+    "Consider CT scan for further evaluation.",
+    "Consult Surgeon for VATS."
+  ];
+
+  const anesthesiaOptions = [
+    "Local anesthesia with 2% Xylocaine spray",
+    "Local anesthesia with Xylocaine nebulizer inhalation",
+    "Intravenous sedation with Midazolam",
+    "Intravenous sedation with Fentanyl",
+    "Conscious sedation monitored by Anesthesiologist",
+    "General anesthesia (ETGA)"
+  ];
+
+  // Common indications/diagnoses for bronchoscopy, offered as tappable
+  // suggestions — free text is still fully supported via the combo box.
+  const bronchDiagnosisOptions = [
+    "Pneumonia",
+    "r/o Lung cancer",
+    "COPD with acute exacerbation",
+    "Massive hemoptysis",
+    "ARDS",
+    "Difficult weaning / Prolonged mechanical ventilation",
+    "r/o Foreign body aspiration",
+    "Atelectasis",
+    "Interstitial lung disease",
+    "Bronchiectasis",
+    "Post-extubation stridor",
+    "Post lung transplant surveillance",
+  ];
+
+  // Bronchoscopy Findings List
+  const bronchFindingSuggestions = [
+    "No endobronchial lesion",
+    "Not checked", 
+    "Mucosal inflammation",
+    "Mucosal erythema",
+    "Purulent secretion",
+    "Mucoid secretion",
+    "Anthracosis pigmentation",
+    "Endobronchial tumor",
+    "Extrinsic compression",
+    "Luminal stenosis",
+    "Easy touch bleeding",
+    "Granulation tissue",
+    "Distorted architecture",
+    "Fresh blood coating",
+    "Mucus plugging",
+    "Foreign body",
+    "Tracheobronchomalacia (TBM)",
+    "Excessive dynamic airway collapse (EDAC)",
+    "Old blood clot",
+    "Stent in situ",
+    "Bronchiectatic change",
+    "Surgical anastomosis",
+    "Suture granuloma"
+  ];
+
+  const segmentNameSuggestions = [
+    "RB1", "RB2", "RB3", 
+    "RB1/RB2 Septum", "RB2/RB3 Septum", 
+    "RML/RLL Carina", "RML/RLL Junction",
+    "LUL/LLL Carina", "LUL/LLL Junction",
+    "LB1+2", "LB3", "LB1+2/LB3 Septum",
+    "Basal Segments"
+  ];
+
+  // Lobe-level location suggestions, used for peripheral-lesion location
+  // and BAL site fields (finer segmental detail is still free-typeable,
+  // or use segmentNameSuggestions for that level).
+  const lobeLocationOptions = [
+    "Right Upper Lobe",
+    "Right Middle Lobe (RB4/5)",
+    "Right Lower Lobe",
+    "Left Upper Lobe",
+    "Left Lingular Segment",
+    "Left Lower Lobe",
+  ];
+
+  const defaultAirwaySegments = [
+    { k: 'vocalCord', l: 'Vocal Cord' },
+    { k: 'trachea', l: 'Trachea' },
+    { k: 'carina', l: 'Carina' },
+    { k: 'rmb', l: 'R-Main' },
+    { k: 'rub', l: 'R-Upper' },
+    { k: 'rmlb', l: 'R-Middle' },
+    { k: 'rlb', l: 'R-Lower' },
+    { k: 'lmb', l: 'L-Main' },
+    { k: 'lub', l: 'L-Upper' },
+    { k: 'lling', l: 'L-Lingular' },
+    { k: 'llb', l: 'L-Lower' },
+  ];
+
+  // --- Draft autosave (localStorage) ---
+  const STORAGE_KEY = 'pulmoGenDraft_v1';
+
+  const loadDraft = () => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      console.error('Failed to read saved draft', err);
+      return null;
+    }
+  };
+
+  // Read the draft once, synchronously, before any state is initialized.
+  const savedDraft = loadDraft();
+
+  const initialPleuralData = {
+    intent: 'procedure',
+    type: 'pigtail',
+    pigtailMethod: 'one-step',
+    position: "semi-Fowler's",
+    findingMode: 'simple',
+    side: 'right',
+    effusionAmount: 'massive',
+    septation: 'non-septated complex',
+    echoFinding: '',
+    rightAmount: 'massive',
+    rightNature: 'non-septated complex',
+    rightEchoFinding: 'lung collapse',
+    leftAmount: 'small',
+    leftNature: 'non-septated simple',
+    leftEchoFinding: '',
+    commonEchoFinding: '',
+    procSide: 'right',
+    ics: '7th',
+    line: 'posterior axillary line',
+    catheterSize: '12',
+    catheterDepth: '20',
+    aspVol: '25',
+    drainVol: '500',
+    fluidColor: 'serosanguinous',
+    noProcReason: '',
+    tolerance: 'smoothly',
+    postOpEcho: 'minimal residual effusion',
+    recommendation: 'Closely follow up patient\'s clinical condition.',
+  };
+
+  const initialCvcData = {
+    position: 'supine',
+    site: 'right internal jugular vein',
+    catheterType: 'Double lumen CVC',
+    depth: '15',
+    duration: '20',
+  };
+
+  const initialBronchData = {
+    hasEBUS: false,
+    hasBAL: false,
+    diagnosis: '',
+    status: 'Endotracheal Tube and Mechanical Ventilation',
+    anesthesia: ['Local anesthesia with 2% Xylocaine spray'],
+    route: 'oral route',
+    tolerance: 'smoothly',
+    vocalCord: ['Symmetric and movable'],
+    trachea: ['No endobronchial lesion'],
+    carina: ['Well-defined and sharp'],
+    rmb: ['No endobronchial lesion'],
+    rub: ['No endobronchial lesion'],
+    rmlb: ['No endobronchial lesion'],
+    rlb: ['No endobronchial lesion'],
+    lmb: ['No endobronchial lesion'],
+    lub: ['No endobronchial lesion'],
+    lling: ['No endobronchial lesion'],
+    llb: ['No endobronchial lesion'],
+    customSegments: [],
+    newSegmentName: '',
+    proceduresDone: [],
+    procedureLocation: '',
+    specimenSent: [],
+    bleeding: [],
+    hemostasis: [],
+    hemostasisLocation: '',
+  };
+
+  const initialEbusData = {
+    type: 'CP-EBUS',
+    sedation: 'Midazolam and Fentanyl',
+    station: 'Station 7 (Subcarinal)',
+    lesionLoc: 'Right Upper Lobe',
+    probePos: 'within',
+    echoPattern: 'homogeneous hypoechoic pattern',
+    size: '2.0 x 1.5',
+    needle: '22G',
+    passes: '3',
+  };
+
+  const initialBalData = {
+    site: 'Right Middle Lobe (RB4/5)',
+    instilled: '150',
+    retrieved: '60',
+    appearance: 'foamy and cloudy',
+    sentFor: 'Cytology, Bacteria, TB, Fungus',
+    tolerance: 'The patient tolerated the procedure well',
+  };
+
+  // --- State for POCUS / BLUE-protocol assessment ---
+  const initialBlueData = {
+    lungSliding: null,   // 'yes' | 'no'
+    lungPoint: null,     // 'yes' | 'no' (only asked if lungSliding === 'no')
+    anteriorPattern: null, // 'A' | 'B' | 'Bprime' | 'AB' | 'C' (only asked if lungSliding === 'yes')
+    plaps: null,         // 'yes' | 'no' (only asked if anteriorPattern === 'A')
+    dvt: null,           // 'yes' | 'no' (only asked if plaps === 'no')
+  };
+
+  // --- State for Pleural Procedures ---
+  const [pleuralData, setPleuralData] = useState({
+    ...initialPleuralData,
+    ...(savedDraft && savedDraft.pleuralData ? savedDraft.pleuralData : {}),
+  });
+
+  // --- State for CVC ---
+  const [cvcData, setCvcData] = useState({
+    ...initialCvcData,
+    ...(savedDraft && savedDraft.cvcData ? savedDraft.cvcData : {}),
+  });
+
+  // --- State for Bronchoscopy Suite ---
+  const [bronchData, setBronchData] = useState({
+    ...initialBronchData,
+    ...(savedDraft && savedDraft.bronchData ? savedDraft.bronchData : {}),
+  });
+
+  // --- State for EBUS ---
+  const [ebusData, setEbusData] = useState({
+    ...initialEbusData,
+    ...(savedDraft && savedDraft.ebusData ? savedDraft.ebusData : {}),
+  });
+
+  // --- State for BAL ---
+  const [balData, setBalData] = useState({
+    ...initialBalData,
+    ...(savedDraft && savedDraft.balData ? savedDraft.balData : {}),
+  });
+
+  // --- State for BLUE-protocol assessment ---
+  const [blueData, setBlueData] = useState({
+    ...initialBlueData,
+    ...(savedDraft && savedDraft.blueData ? savedDraft.blueData : {}),
+  });
+  const [blueOpen, setBlueOpen] = useState(false);
+  const [showEbusInfo, setShowEbusInfo] = useState(false);
+  const [showEchoFindings, setShowEchoFindings] = useState(true);
+
+  // Show a one-time banner if a draft was actually restored from a previous session.
+  useEffect(() => {
+    if (savedDraft) {
+      setRestored(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced autosave: persist the working draft to localStorage shortly
+  // after any change, so an accidental reload/tab-close doesn't lose data.
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          pleuralData, cvcData, bronchData, ebusData, balData, blueData, activeTab,
+        }));
+      } catch (err) {
+        console.error('Failed to save draft', err);
+      }
+    }, 400);
+    return () => clearTimeout(handle);
+  }, [pleuralData, cvcData, bronchData, ebusData, balData, blueData, activeTab]);
+
+  const clearDraft = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch (err) {
+      console.error('Failed to clear draft', err);
+    }
+    setPleuralData(initialPleuralData);
+    setCvcData(initialCvcData);
+    setBronchData(initialBronchData);
+    setEbusData(initialEbusData);
+    setBalData(initialBalData);
+    setBlueData(initialBlueData);
+    setRestored(false);
+  };
+
+  const resetPleuralData = () => setPleuralData(initialPleuralData);
+  const resetCvcData = () => setCvcData(initialCvcData);
+  const resetBlueData = () => setBlueData(initialBlueData);
+
+  // BLUE-protocol decision logic (Lichtenstein). Returns the current
+  // profile name + likely diagnosis based on however far the step-by-step
+  // assessment has progressed; "next" markers mean more input is needed.
+  const getBlueResult = (b) => {
+    if (b.lungSliding === 'no') {
+      if (b.lungPoint === 'yes') {
+        return { profile: "A′ profile + lung point", diagnosis: 'Pneumothorax', note: 'Lung point is pathognomonic for pneumothorax.', final: true };
+      }
+      if (b.lungPoint === 'no') {
+        return { profile: "A′ profile, no lung point found", diagnosis: 'Indeterminate — reassess laterally/posteriorly, or correlate with CT if suspicion remains high', note: '', final: false };
+      }
+      return { profile: "A′ profile (absent lung sliding)", diagnosis: '請接續搜尋 lung point', note: '', final: false };
+    }
+    if (b.lungSliding === 'yes') {
+      if (b.anteriorPattern === 'B') {
+        return { profile: 'B profile (bilateral, symmetric B-lines)', diagnosis: 'Cardiogenic pulmonary edema', note: 'Sensitivity 97%, specificity 95%.', final: true };
+      }
+      if (b.anteriorPattern === 'Bprime') {
+        return { profile: "B′ profile (B-lines, sliding abolished)", diagnosis: 'Pneumonia', note: '', final: true };
+      }
+      if (b.anteriorPattern === 'AB') {
+        return { profile: 'A/B profile (asymmetric)', diagnosis: 'Pneumonia', note: 'A-lines one side, B-lines the other.', final: true };
+      }
+      if (b.anteriorPattern === 'C') {
+        return { profile: 'C profile (anterior consolidation)', diagnosis: 'Pneumonia', note: '', final: true };
+      }
+      if (b.anteriorPattern === 'A') {
+        if (b.plaps === 'yes') {
+          return { profile: 'A profile + PLAPS', diagnosis: 'Pneumonia', note: 'Posterolateral alveolar/pleural syndrome present.', final: true };
+        }
+        if (b.plaps === 'no') {
+          if (b.dvt === 'yes') {
+            return { profile: 'A profile, no PLAPS + DVT', diagnosis: 'Pulmonary embolism', note: 'Sensitivity 81%, specificity 99%.', final: true };
+          }
+          if (b.dvt === 'no') {
+            return { profile: 'A profile, no PLAPS, no DVT ("nude profile")', diagnosis: 'COPD / Asthma exacerbation', note: '', final: true };
+          }
+          return { profile: 'A profile, no PLAPS', diagnosis: '請確認下肢是否有 DVT', note: '', final: false };
+        }
+        return { profile: 'A profile (bilateral, symmetric A-lines)', diagnosis: '請接續評估 PLAPS point', note: '', final: false };
+      }
+      return { profile: 'Lung sliding present', diagnosis: '請接續評估前胸 artifact 型態', note: '', final: false };
+    }
+    return { profile: '—', diagnosis: '請先評估前胸 lung sliding', note: '', final: false };
+  };
+
+
+  const applyPulmonaryToiletPreset = () => {
+    setBronchData(prev => ({
+      ...prev,
+      proceduresDone: ['Bronchial Toilet', 'Bronchial Washing'],
+      hemostasis: ['Not required'],
+      hemostasisLocation: '',
+      tolerance: 'smoothly',
+    }));
+  };
+
+
+  // Routes where the scope bypasses the glottis, so the vocal cords
+  // cannot actually be visualized (obscured by the tube/device).
+  const vocalCordObscuredRoutes = {
+    'oral ETT': 'Not examined (Via Endotracheal Tube)',
+    'nasal ETT': 'Not examined (Via Endotracheal Tube)',
+    'tracheostomy tube': 'Not examined (Via Tracheostomy)',
+  };
+
+  // --- Effect: Auto update Vocal Cord finding when route bypasses the glottis ---
+  useEffect(() => {
+    const obscuredLabel = vocalCordObscuredRoutes[bronchData.route];
+    if (obscuredLabel) {
+        setBronchData(prev => ({
+          ...prev,
+          vocalCord: [obscuredLabel],
+          anesthesia: prev.anesthesia.filter(a => a !== 'Local anesthesia with Xylocaine nebulizer inhalation'),
+        }));
+    } else {
+        if (bronchData.vocalCord[0] && bronchData.vocalCord[0].startsWith('Not examined')) {
+            setBronchData(prev => ({...prev, vocalCord: ['Symmetric and movable']}));
+        }
+    }
+  }, [bronchData.route]);
+
+  // --- Helpers ---
+  const translateInput = (input, map) => {
+     if (!input) return input;
+     if (map[input]) return map[input];
+     if (commonTranslationMap[input]) return commonTranslationMap[input];
+     
+     const keys = Object.keys(map).sort((a, b) => b.length - a.length);
+     const foundKey = keys.find(key => input.includes(key));
+     if (foundKey && /[\u4e00-\u9fa5]/.test(input)) {
+         return map[foundKey]; 
+     }
+     
+     return input;
+  };
+
+  const handleFindingsChange = (key, value) => {
+      const translated = translateInput(value, bronchTranslationMap);
+      if (!bronchData[key].includes(translated)) {
+          setBronchData(prev => ({
+              ...prev,
+              [key]: [...prev[key].filter(i => i !== 'No endobronchial lesion'), translated] 
+          }));
+      }
+  };
+
+  const removeFinding = (key, valueToRemove) => {
+      setBronchData(prev => {
+          const newVal = prev[key].filter(i => i !== valueToRemove);
+          return {
+              ...prev,
+              [key]: newVal.length === 0 ? ['No endobronchial lesion'] : newVal
+          };
+      });
+  };
+
+  const addCustomSegment = () => {
+      const name = bronchData.newSegmentName.trim();
+      if (name) {
+          const newSeg = { id: Date.now(), label: name, findings: ['No endobronchial lesion'] };
+          setBronchData(prev => ({ 
+              ...prev, 
+              customSegments: [...prev.customSegments, newSeg],
+              newSegmentName: '' 
+          }));
+      }
+  };
+
+  const removeCustomSegment = (id) => {
+      setBronchData(prev => ({ ...prev, customSegments: prev.customSegments.filter(s => s.id !== id) }));
+  };
+
+  const handleCustomFindingsChange = (id, value) => {
+      const translated = translateInput(value, bronchTranslationMap);
+      setBronchData(prev => ({
+          ...prev,
+          customSegments: prev.customSegments.map(s => {
+              if (s.id === id) {
+                  const newFindings = [...s.findings.filter(i => i !== 'No endobronchial lesion'), translated];
+                  if (!s.findings.includes(translated)) return { ...s, findings: newFindings };
+              }
+              return s;
+          })
+      }));
+  };
+
+  const removeCustomFinding = (id, valueToRemove) => {
+      setBronchData(prev => ({
+          ...prev,
+          customSegments: prev.customSegments.map(s => {
+              if (s.id === id) {
+                   const newFindings = s.findings.filter(i => i !== valueToRemove);
+                   return { ...s, findings: newFindings.length === 0 ? ['No endobronchial lesion'] : newFindings };
+              }
+              return s;
+          })
+      }));
+  };
+
+  const toggleMultiSelect = (state, setState, key, value) => {
+      const current = state[key];
+      if (current.includes(value)) {
+          setState({...state, [key]: current.filter(i => i !== value)});
+      } else {
+          setState({...state, [key]: [...current, value]});
+      }
+  };
+
+  // --- Generators ---
+
+  const generatePleuralReport = () => {
+    let findingsSection = "";
+
+    if (pleuralData.findingMode === 'simple') {
+        const baseFinding = `${pleuralData.side} side ${pleuralData.effusionAmount} amount ${pleuralData.septation} pleural effusion`;
+        findingsSection = pleuralData.echoFinding 
+            ? `${baseFinding} with ${pleuralData.echoFinding}` 
+            : baseFinding;
+    } else {
+        // Separate Mode
+        const rightPart = `right side ${pleuralData.rightAmount} amount ${pleuralData.rightNature} pleural effusion${pleuralData.rightEchoFinding ? ` with ${pleuralData.rightEchoFinding}` : ''}`;
+        const leftPart = `left side ${pleuralData.leftAmount} amount ${pleuralData.leftNature} pleural effusion${pleuralData.leftEchoFinding ? ` with ${pleuralData.leftEchoFinding}` : ''}`;
+        findingsSection = `${rightPart}, and ${leftPart}`;
+        
+        // Append Common Finding in Separate Mode
+        if (pleuralData.commonEchoFinding) {
+            findingsSection += `. Additionally, ${pleuralData.commonEchoFinding} was noted`;
+        }
+    }
+
+    const baseStart = `Under ${pleuralData.position} position, chest sono revealed ${findingsSection}.`;
+    
+    if (pleuralData.intent === 'diagnostic') {
+        let report = baseStart;
+        if (pleuralData.noProcReason) {
+            report += `\nReason for no procedure: ${pleuralData.noProcReason}.`;
+        }
+        report += `\nRecommendation: ${pleuralData.recommendation}`;
+        return report;
+    }
+
+    const procBase = ` After local anesthesia, thoracocentesis under ultrasound guidance was performed over ${pleuralData.procSide} ${pleuralData.ics} ICS at ${pleuralData.line}.`;
+    let detailText = "";
+    
+    let volStrParts = [];
+    if (pleuralData.aspVol && pleuralData.aspVol !== '0') volStrParts.push(`${pleuralData.aspVol} mL for aspiration`);
+    if (pleuralData.drainVol && pleuralData.drainVol !== '0') volStrParts.push(`${pleuralData.drainVol} mL for drainage`);
+    const volStr = volStrParts.length > 0 ? volStrParts.join(" and ") : "no fluid";
+
+    if (pleuralData.type === 'pigtail') {
+      const methodText = pleuralData.pigtailMethod === 'one-step' ? 'one-step method' : 'two-step method (Seldinger technique)';
+      detailText = ` Then, a pig-tail catheter, ${pleuralData.catheterSize} Fr., was inserted over the same route via ${methodText} and fixed at ${pleuralData.catheterDepth} cm. ${volStr} of ${pleuralData.fluidColor} pleural fluid was collected.`;
+    } else {
+      detailText = ` ${volStr} of ${pleuralData.fluidColor} pleural fluid was collected.`;
+    }
+
+    const endText = ` The procedure went ${pleuralData.tolerance}. Post-procedure sonography showed ${pleuralData.postOpEcho}.`;
+
+    return baseStart + procBase + detailText + endText;
+  };
+
+  const generateCvcReport = () => {
+    return `Under ${cvcData.position} position, ${cvcData.site} was identified and was compressible by an ultrasound probe. After skin preparation, local anesthesia was given and the vein was punctured after ultrasound localization. A guidewire was sent through the needle. After skin dilation, a ${cvcData.catheterType} was advanced. The guidewire was removed and the catheter was fixed at ${cvcData.depth} cm. The whole procedure took about ${cvcData.duration} minutes. Post-procedure CXR confirmed the tip position.`;
+  };
+
+  const generateCombinedBronchReport = () => {
+    const anesthesiaStr = bronchData.anesthesia.length > 0 ? bronchData.anesthesia.join(" + ") : "Local";
+    const routeReportText = {
+      'oral route': 'oral route',
+      'nasal route': 'nasal route',
+      'oral ETT': 'via oral endotracheal tube',
+      'nasal ETT': 'via nasal endotracheal tube',
+      'tracheostomy tube': 'via tracheostomy tube',
+    }[bronchData.route] || bronchData.route;
+    let report = `Diagnosis: ${bronchData.diagnosis || '[Diagnosis]'}
+
+Patient Status: ${bronchData.status}. 
+Anesthesia: ${anesthesiaStr}.
+Route: ${routeReportText}.
+`;
+
+    report += `\n--- Bronchoscopy Findings ---\n`;
+    defaultAirwaySegments.forEach(seg => {
+        report += `${seg.l}: ${bronchData[seg.k].join(", ")}.\n`;
+    });
+    if (bronchData.customSegments.length > 0) {
+        bronchData.customSegments.forEach(seg => {
+            report += `${seg.label}: ${seg.findings.join(", ")}.\n`;
+        });
+    }
+
+    if (bronchData.hasEBUS) {
+        report += `\n--- EBUS Procedure (${ebusData.type}) ---\n`;
+        if (ebusData.type === 'CP-EBUS') {
+            report += `Target Station: ${ebusData.station}.\n`;
+            report += `US Pattern: ${ebusData.echoPattern}, Size: ${ebusData.size} cm.\n`;
+            report += `Procedure: TBNA performed with ${ebusData.needle} needle, ${ebusData.passes} passes.\n`;
+        } else {
+            report += `Target Lesion: ${ebusData.lesionLoc}.\n`;
+            report += `Radial Probe Position: The probe was located ${ebusData.probePos} the lesion.\n`;
+            report += `Image: ${ebusData.echoPattern}.\n`;
+        }
+    }
+
+    if (bronchData.hasBAL) {
+        report += `\n--- BAL Procedure ---\n`;
+        report += `Target Site: ${balData.site}.\n`;
+        report += `Instilled: ${balData.instilled} ml, Retrieved: ${balData.retrieved} ml.\n`;
+        report += `Appearance: ${balData.appearance}.\n`;
+    }
+
+    const allProcs = [...bronchData.proceduresDone];
+    if (bronchData.hasEBUS) allProcs.push(ebusData.type);
+    if (bronchData.hasBAL) allProcs.push("BAL");
+
+    const procLocStr = (bronchData.proceduresDone.length > 0 && bronchData.procedureLocation)
+        ? ` at ${bronchData.procedureLocation}` : "";
+    
+    const allSpecs = [...bronchData.specimenSent];
+    if (bronchData.hasBAL) allSpecs.push(balData.sentFor);
+    
+    const bleedStr = bronchData.bleeding.length > 0 ? bronchData.bleeding.join(", ") : "None";
+    const hemoStr = bronchData.hemostasis.length > 0 ? bronchData.hemostasis.join(", ") : "Not required";
+    const hemoLocStr = bronchData.hemostasisLocation ? ` at ${bronchData.hemostasisLocation}` : "";
+
+    report += `\n--- Summary ---\n`;
+    report += `Procedures Performed: ${allProcs.length > 0 ? allProcs.join(", ") : "Observation only"}${procLocStr}.\n`;
+    report += `Specimen Sent: ${allSpecs.length > 0 ? [...new Set(allSpecs)].join(", ") : "None"}.\n`;
+    report += `Bleeding: ${bleedStr}.\n`;
+    report += `Hemostasis: ${hemoStr}${hemoLocStr}.\n`;
+    report += `Tolerance: The procedure went ${bronchData.tolerance}.\n`;
+
+    return report;
+  };
+
+  const handleCopy = async () => {
+    let textToCopy = "";
+    switch(activeTab) {
+      case 'pleural': textToCopy = generatePleuralReport(); break;
+      case 'cvc': textToCopy = generateCvcReport(); break;
+      case 'bronchSuite': textToCopy = generateCombinedBronchReport(); break;
+      default: break;
+    }
+
+    const markCopied = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+
+    // Prefer the modern async Clipboard API; fall back to the legacy
+    // execCommand approach only if it's unavailable (e.g. non-HTTPS context).
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(textToCopy);
+        markCopied();
+        return;
+      } catch (err) {
+        console.error('Clipboard API copy failed, falling back', err);
+      }
+    }
+
+    const textArea = document.createElement("textarea");
+    textArea.value = textToCopy;
+    textArea.style.position = "fixed";
+    textArea.style.opacity = "0";
+    document.body.appendChild(textArea);
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      markCopied();
+    } catch (err) {
+      console.error('Copy failed', err);
+    }
+    document.body.removeChild(textArea);
+  };
+
+  const getCurrentReport = () => {
+    switch(activeTab) {
+      case 'pleural': return generatePleuralReport();
+      case 'cvc': return generateCvcReport();
+      case 'bronchSuite': return generateCombinedBronchReport();
+      default: return "";
+    }
+  };
+
+  const resetBronchFindings = () => {
+     setBronchData(prev => ({
+        ...prev,
+        vocalCord: ['Symmetric and movable'],
+        trachea: ['No endobronchial lesion'],
+        carina: ['Well-defined and sharp'],
+        rmb: ['No endobronchial lesion'],
+        rub: ['No endobronchial lesion'],
+        rmlb: ['No endobronchial lesion'],
+        rlb: ['No endobronchial lesion'],
+        lmb: ['No endobronchial lesion'],
+        lub: ['No endobronchial lesion'],
+        lling: ['No endobronchial lesion'],
+        llb: ['No endobronchial lesion'],
+        customSegments: [],
+        newSegmentName: '',
+     }));
+  };
+
+  // --- Components ---
+  
+  const TranslationMultiSelect = ({ items, onChange, suggestions, onRemove, map, placeholder = "Type (Chinese ok) or Select..." }) => {
+    const [input, setInput] = useState('');
+    const [listId] = useState(() => `list-${Math.random().toString(36).substr(2, 9)}`);
+
+    const handleKeyDown = (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (input.trim()) {
+                const translated = translateInput(input.trim(), map);
+                onChange(translated);
+                setInput('');
+            }
+        }
+    };
+    
+    const handleInput = (e) => {
+        const val = e.target.value;
+        setInput(val);
+    };
+    
+    const commitInput = () => {
+        if(input.trim()) {
+             const translated = translateInput(input.trim(), map);
+             onChange(translated);
+             setInput('');
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-1 w-full">
+             <div className="flex flex-wrap gap-1 mb-1">
+                {items.map((item, idx) => (
+                    <span key={idx} className="bg-teal-100 text-teal-800 text-xs px-2 py-1 rounded-full flex items-center gap-1">
+                        {item}
+                        <button onClick={() => onRemove(item)} className="hover:text-red-500"><X size={12}/></button>
+                    </span>
+                ))}
+            </div>
+            <div className="relative">
+                <input 
+                    type="text" 
+                    className="w-full text-sm p-2 border border-slate-300 rounded focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
+                    placeholder={placeholder}
+                    value={input}
+                    onChange={handleInput}
+                    onKeyDown={handleKeyDown}
+                    list={listId}
+                />
+                <datalist id={listId}>
+                    {suggestions.map((opt, idx) => <option key={idx} value={opt} />)}
+                    {map && Object.keys(map).map((key, idx) => <option key={`tr-${idx}`} value={key} label={map[key]} />)}
+                </datalist>
+                <button 
+                    onClick={commitInput}
+                    className="absolute right-1 top-1.5 text-slate-400 hover:text-teal-600"
+                >
+                    <Plus size={18}/>
+                </button>
+            </div>
+        </div>
+    );
+  };
+
+  // --- Optimized Translation-aware ComboBox (Fix Lag) ---
+  const TranslationComboBox = ({ value, onChange, options, map, placeholder }) => {
+      const [input, setInput] = useState(value);
+      const [listId] = useState(() => `combo-${Math.random().toString(36).substr(2, 9)}`);
+
+      useEffect(() => { 
+        if (value !== input) {
+            setInput(value || '');
+        }
+      }, [value]);
+
+      const handleChange = (e) => {
+          const raw = e.target.value;
+          setInput(raw); // Always update local state immediately
+          
+          // Only update parent if it matches a key in the map (Dropdown Selection)
+          if (map && map[raw]) {
+              onChange(map[raw]);
+          }
+          // Note: We DO NOT call onChange(raw) here for free text.
+          // We wait for blur or enter. This prevents the parent re-render lag.
+      }
+      
+      const handleKeyDown = (e) => {
+          if (e.key === 'Enter') {
+              e.preventDefault();
+              const translated = translateInput(input, map || {});
+              onChange(translated);
+              setInput(translated); 
+              e.currentTarget.blur();
+          }
+      }
+
+      const handleBlur = () => {
+          // On blur, commit whatever is in the input
+          // Check map one last time
+          if (map && map[input]) {
+              onChange(map[input]);
+              setInput(map[input]);
+          } else {
+              onChange(input);
+          }
+      }
+
+      return (
+          <div className="w-full">
+            <input 
+                list={listId}
+                className="input-field" 
+                value={input} 
+                onChange={handleChange}
+                onKeyDown={handleKeyDown}
+                onBlur={handleBlur}
+                placeholder={placeholder}
+            />
+            <datalist id={listId}>
+                {options && options.map((opt, idx) => <option key={idx} value={opt}/>)}
+                {map && Object.keys(map).map((key, idx) => <option key={`tr-${idx}`} value={key} label={map[key]} />)}
+            </datalist>
+          </div>
+      );
+  };
+
+  // Visible, tappable shortcuts for the most common options in a
+  // TranslationComboBox — the datalist above only shows suggestions once
+  // you start typing, so anything a user should be able to see and pick
+  // at a glance (e.g. POCUS findings, EBUS US patterns) is surfaced here too.
+  const SuggestionChips = ({ options, current, onPick }) => (
+      <div className="flex flex-wrap gap-1.5 mt-1.5">
+          {options.map((opt) => (
+              <button
+                  key={opt}
+                  type="button"
+                  onClick={() => onPick(opt)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] border ${current === opt ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100'}`}
+              >
+                  {opt}
+              </button>
+          ))}
+      </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
+      {/* Header */}
+      <header className="bg-teal-800 text-white p-4 shadow-md flex justify-between items-center">
+        <div className="flex items-center gap-3">
+            <Activity className="h-6 w-6" />
+            <h1 className="text-xl font-bold tracking-wide">PulmoGen 報告產生器</h1>
+        </div>
+        <div className="text-xs text-teal-200 font-mono">v{version}</div>
+      </header>
+
+      {restored && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-800 text-xs px-4 py-2 flex items-center justify-between">
+          <span>已自動還原上次未完成的草稿內容。</span>
+          <button onClick={clearDraft} className="underline hover:text-amber-900 font-medium whitespace-nowrap ml-4">
+            清除草稿並重新開始
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-1 flex-col lg:flex-row overflow-hidden h-full">
+        {/* Sidebar */}
+        <nav className="w-full lg:w-64 bg-slate-800 text-slate-200 flex lg:flex-col overflow-x-auto lg:overflow-visible shrink-0 text-sm">
+          <button 
+            onClick={() => setActiveTab('pleural')}
+            className={`p-4 text-left hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap ${activeTab === 'pleural' ? 'bg-teal-600 text-white shadow-inner font-bold' : ''}`}
+          >
+            <Stethoscope size={18} /> 胸水/穿刺 (Pleural)
+          </button>
+          <button 
+            onClick={() => setActiveTab('cvc')}
+            className={`p-4 text-left hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap ${activeTab === 'cvc' ? 'bg-teal-600 text-white shadow-inner font-bold' : ''}`}
+          >
+            <Activity size={18} /> CVC / Double Lumen
+          </button>
+          <button 
+            onClick={() => setActiveTab('bronchSuite')}
+            className={`p-4 text-left hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap ${activeTab === 'bronchSuite' ? 'bg-teal-600 text-white shadow-inner font-bold' : ''}`}
+          >
+            <Layout size={18} /> 支氣管鏡整合系統
+          </button>
+        </nav>
+
+        {/* Main Content */}
+        <main className="flex-1 flex flex-col lg:flex-row overflow-hidden h-screen lg:h-auto">
+          
+          {/* Input Form */}
+          <div className="flex-1 p-6 overflow-y-auto bg-white border-r border-slate-200">
+            <h2 className="text-xl font-bold mb-6 text-slate-700 flex items-center justify-between gap-2 border-b pb-2">
+              <span>
+                {activeTab === 'pleural' && '胸腔超音波與穿刺 (Pleural Echo/Tap)'}
+                {activeTab === 'cvc' && '中心靜脈導管 (CVC)'}
+                {activeTab === 'bronchSuite' && '支氣管鏡整合報告 (Bronchoscopy Suite)'}
+              </span>
+              {activeTab === 'pleural' && (
+                <button onClick={resetPleuralData} className="text-xs font-normal flex items-center gap-1 bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 text-slate-600">
+                  <RotateCcw size={12}/> 重置本頁
+                </button>
+              )}
+              {activeTab === 'cvc' && (
+                <button onClick={resetCvcData} className="text-xs font-normal flex items-center gap-1 bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 text-slate-600">
+                  <RotateCcw size={12}/> 重置本頁
+                </button>
+              )}
+            </h2>
+
+            {/* --- PLEURAL TAB --- */}
+            {activeTab === 'pleural' && (
+              <div className="space-y-4">
+                <div className="bg-slate-100 p-3 rounded flex gap-4 items-center">
+                    <span className="font-bold text-slate-700">模式 (Mode):</span>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="intent" checked={pleuralData.intent === 'procedure'} onChange={() => setPleuralData({...pleuralData, intent: 'procedure'})} />
+                        <span>執行處置 (Procedure)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="intent" checked={pleuralData.intent === 'diagnostic'} onChange={() => setPleuralData({...pleuralData, intent: 'diagnostic'})} />
+                        <span>純檢查/觀察 (Diagnostic/Obs)</span>
+                    </label>
+                </div>
+
+                <div className="mt-4">
+                    <label className="label-text">體位 (Position)</label>
+                    <select className="input-field" value={pleuralData.position} onChange={(e) => setPleuralData({...pleuralData, position: e.target.value})}>
+                        <option value="semi-Fowler's">Semi-Fowler's</option>
+                        <option value="left decubitus">Left Decubitus</option>
+                        <option value="right decubitus">Right Decubitus</option>
+                        <option value="sitting">Sitting</option>
+                        <option value="supine">Supine</option>
+                        <option value="prone">Prone</option>
+                    </select>
+                </div>
+
+                {/* --- ECHO FINDINGS SECTION (collapsible) --- */}
+                <div className="border rounded-lg overflow-hidden border-slate-200">
+                    <div className="p-3 flex items-center justify-between cursor-pointer bg-slate-100 hover:bg-slate-200" onClick={() => setShowEchoFindings(!showEchoFindings)}>
+                        <div className="flex items-center gap-2 font-bold text-slate-700">
+                            {showEchoFindings ? <MinusSquare size={16} className="text-teal-600"/> : <PlusSquare size={16}/>}
+                            <Activity size={16}/> 超音波發現 (Echo Findings)
+                        </div>
+                        <span className="text-xs text-slate-500">{showEchoFindings ? '點擊收合' : '點擊展開'}</span>
+                    </div>
+
+                    {showEchoFindings && (
+                    <div className="p-4 bg-slate-50">
+                        <div className="flex justify-end items-center gap-2 mb-3">
+                            <span className="text-xs font-bold text-slate-500">
+                                {pleuralData.findingMode === 'separate' ? '分別描述 (Separated)' : '單側/對稱 (Simple)'}
+                            </span>
+                            <button 
+                                onClick={() => setPleuralData({...pleuralData, findingMode: pleuralData.findingMode === 'simple' ? 'separate' : 'simple'})}
+                                className={`p-1 rounded ${pleuralData.findingMode === 'separate' ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-200 text-slate-500'}`}
+                                title="切換單側/雙側分別描述"
+                            >
+                                <Split size={18} />
+                            </button>
+                        </div>
+
+                    {pleuralData.findingMode === 'simple' ? (
+                        <>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="label-text">側別 (Side)</label>
+                                    <select className="input-field" value={pleuralData.side} onChange={(e) => setPleuralData({...pleuralData, side: e.target.value})}>
+                                        <option value="right">Right</option>
+                                        <option value="left">Left</option>
+                                        <option value="bilateral">Bilateral</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="label-text">量 (Amount)</label>
+                                    <select className="input-field" value={pleuralData.effusionAmount} onChange={(e) => setPleuralData({...pleuralData, effusionAmount: e.target.value})}>
+                                        {effusionAmountOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 gap-4 mt-2">
+                                <div>
+                                    <label className="label-text">積液性質 (Nature)</label>
+                                    <select className="input-field" value={pleuralData.septation} onChange={(e) => setPleuralData({...pleuralData, septation: e.target.value})}>
+                                        {pleuralNatureOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="label-text">其他發現 (Other Findings - 支援手寫/翻譯)</label>
+                                    <TranslationComboBox 
+                                        value={pleuralData.echoFinding} 
+                                        onChange={(val) => setPleuralData({...pleuralData, echoFinding: val})}
+                                        options={echoFindingSuggestions}
+                                        map={echoTranslationMap}
+                                        placeholder="e.g. 肺塌陷 (Lung collapse), 氣胸..."
+                                    />
+                                    <SuggestionChips
+                                        options={echoFindingSuggestions}
+                                        current={pleuralData.echoFinding}
+                                        onPick={(val) => setPleuralData({...pleuralData, echoFinding: val})}
+                                    />
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        <div className="space-y-4">
+                            {/* Right Side */}
+                            <div className="p-3 bg-white rounded border border-slate-200">
+                                <div className="font-bold text-sm text-indigo-700 mb-2 border-b pb-1">Right Side (右側)</div>
+                                <div className="grid grid-cols-2 gap-2 mb-2">
+                                    <select className="input-field" value={pleuralData.rightAmount} onChange={(e) => setPleuralData({...pleuralData, rightAmount: e.target.value})}>
+                                        {effusionAmountOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                    <select className="input-field" value={pleuralData.rightNature} onChange={(e) => setPleuralData({...pleuralData, rightNature: e.target.value})}>
+                                        {pleuralNatureOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                </div>
+                                <TranslationComboBox 
+                                    value={pleuralData.rightEchoFinding} 
+                                    onChange={(val) => setPleuralData({...pleuralData, rightEchoFinding: val})}
+                                    options={echoFindingSuggestions}
+                                    map={echoTranslationMap}
+                                    placeholder="Right side findings..."
+                                />
+                                <SuggestionChips
+                                    options={echoFindingSuggestions}
+                                    current={pleuralData.rightEchoFinding}
+                                    onPick={(val) => setPleuralData({...pleuralData, rightEchoFinding: val})}
+                                />
+                            </div>
+                            {/* Left Side */}
+                            <div className="p-3 bg-white rounded border border-slate-200">
+                                <div className="font-bold text-sm text-indigo-700 mb-2 border-b pb-1">Left Side (左側)</div>
+                                <div className="grid grid-cols-2 gap-2 mb-2">
+                                    <select className="input-field" value={pleuralData.leftAmount} onChange={(e) => setPleuralData({...pleuralData, leftAmount: e.target.value})}>
+                                        {effusionAmountOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                    <select className="input-field" value={pleuralData.leftNature} onChange={(e) => setPleuralData({...pleuralData, leftNature: e.target.value})}>
+                                        {pleuralNatureOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                                    </select>
+                                </div>
+                                <TranslationComboBox 
+                                    value={pleuralData.leftEchoFinding} 
+                                    onChange={(val) => setPleuralData({...pleuralData, leftEchoFinding: val})}
+                                    options={echoFindingSuggestions}
+                                    map={echoTranslationMap}
+                                    placeholder="Left side findings..."
+                                />
+                                <SuggestionChips
+                                    options={echoFindingSuggestions}
+                                    current={pleuralData.leftEchoFinding}
+                                    onPick={(val) => setPleuralData({...pleuralData, leftEchoFinding: val})}
+                                />
+                            </div>
+                            {/* Common Findings */}
+                            <div className="p-3 bg-yellow-50 rounded border border-yellow-200">
+                                <div className="font-bold text-sm text-yellow-800 mb-2 border-b border-yellow-200 pb-1">額外/共同發現 (Additional Findings, incl. POCUS)</div>
+                                <TranslationComboBox 
+                                    value={pleuralData.commonEchoFinding} 
+                                    onChange={(val) => setPleuralData({...pleuralData, commonEchoFinding: val})}
+                                    options={echoFindingSuggestions}
+                                    map={echoTranslationMap}
+                                    placeholder="e.g. Ascites, Pericardial effusion, B-lines..."
+                                />
+                                <SuggestionChips
+                                    options={echoFindingSuggestions}
+                                    current={pleuralData.commonEchoFinding}
+                                    onPick={(val) => setPleuralData({...pleuralData, commonEchoFinding: val})}
+                                />
+                            </div>
+                        </div>
+                    )}
+                    </div>
+                    )}
+                </div>
+
+                {/* --- POCUS / BLUE-protocol quick differential --- */}
+                <div className="border rounded-lg overflow-hidden border-sky-200">
+                    <div className="p-3 flex items-center justify-between cursor-pointer bg-sky-50 hover:bg-sky-100" onClick={() => setBlueOpen(!blueOpen)}>
+                        <div className="flex items-center gap-2 font-bold text-sky-800">
+                            {blueOpen ? <MinusSquare size={16} className="text-sky-600"/> : <PlusSquare size={16}/>}
+                            POCUS 快速鑑別 (BLUE Protocol)
+                        </div>
+                        <span className="text-xs text-sky-600">Lichtenstein BLUE-protocol</span>
+                    </div>
+
+                    {blueOpen && (() => {
+                        const blueResult = getBlueResult(blueData);
+                        return (
+                        <div className="p-4 space-y-4 bg-white">
+                            {/* Step 1: lung sliding */}
+                            <div>
+                                <label className="label-text">Step 1 — 前胸 lung sliding（雙側 BLUE point）</label>
+                                <div className="flex gap-2">
+                                    <button onClick={() => setBlueData({...initialBlueData, lungSliding: 'yes'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.lungSliding === 'yes' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>有 (Present)</button>
+                                    <button onClick={() => setBlueData({...initialBlueData, lungSliding: 'no'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.lungSliding === 'no' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>消失 (Absent)</button>
+                                </div>
+                            </div>
+
+                            {/* Step 2b: lung point (only if sliding absent) */}
+                            {blueData.lungSliding === 'no' && (
+                                <div>
+                                    <label className="label-text">Step 2 — 是否找到 Lung Point</label>
+                                    <div className="flex gap-2">
+                                        <button onClick={() => setBlueData({...blueData, lungPoint: 'yes'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.lungPoint === 'yes' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>有 Lung Point</button>
+                                        <button onClick={() => setBlueData({...blueData, lungPoint: 'no'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.lungPoint === 'no' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>找不到</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Step 2a: anterior pattern (only if sliding present) */}
+                            {blueData.lungSliding === 'yes' && (
+                                <div>
+                                    <label className="label-text">Step 2 — 前胸 artifact 型態</label>
+                                    <div className="flex flex-wrap gap-2">
+                                        {[
+                                            {v: 'A', l: 'A profile（雙側對稱 A-lines）'},
+                                            {v: 'B', l: 'B profile（雙側對稱 B-lines）'},
+                                            {v: 'Bprime', l: "B′ profile（B-lines，該側sliding消失）"},
+                                            {v: 'AB', l: 'A/B profile（不對稱）'},
+                                            {v: 'C', l: 'C profile（前胸 consolidation）'},
+                                        ].map(opt => (
+                                            <button key={opt.v} onClick={() => setBlueData({...blueData, anteriorPattern: opt.v, plaps: null, dvt: null})} className={`py-1.5 px-2 rounded text-sm border ${blueData.anteriorPattern === opt.v ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>{opt.l}</button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Step 3: PLAPS (only if A profile) */}
+                            {blueData.lungSliding === 'yes' && blueData.anteriorPattern === 'A' && (
+                                <div>
+                                    <label className="label-text">Step 3 — PLAPS point（後外側）</label>
+                                    <div className="flex gap-2">
+                                        <button onClick={() => setBlueData({...blueData, plaps: 'yes', dvt: null})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.plaps === 'yes' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>異常</button>
+                                        <button onClick={() => setBlueData({...blueData, plaps: 'no', dvt: null})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.plaps === 'no' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>正常</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Step 4: DVT (only if PLAPS normal) */}
+                            {blueData.lungSliding === 'yes' && blueData.anteriorPattern === 'A' && blueData.plaps === 'no' && (
+                                <div>
+                                    <label className="label-text">Step 4 — 下肢靜脈是否有 DVT</label>
+                                    <div className="flex gap-2">
+                                        <button onClick={() => setBlueData({...blueData, dvt: 'yes'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.dvt === 'yes' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>有 DVT</button>
+                                        <button onClick={() => setBlueData({...blueData, dvt: 'no'})} className={`flex-1 py-1.5 px-2 rounded text-sm border ${blueData.dvt === 'no' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white'}`}>沒有</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Result */}
+                            <div className={`p-3 rounded border ${blueResult.final ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200'}`}>
+                                <div className="text-xs text-slate-500 mb-1">目前判讀 (Current profile)</div>
+                                <div className="font-bold text-slate-800">{blueResult.profile}</div>
+                                <div className={`text-sm mt-1 ${blueResult.final ? 'text-emerald-700 font-bold' : 'text-slate-600'}`}>→ {blueResult.diagnosis}</div>
+                                {blueResult.note && <div className="text-xs text-slate-500 mt-1">{blueResult.note}</div>}
+                            </div>
+
+                            <div className="flex gap-2">
+                                <button
+                                    disabled={!blueResult.final}
+                                    onClick={() => {
+                                        const text = `${blueResult.profile} c/w ${blueResult.diagnosis} (BLUE protocol)`;
+                                        if (pleuralData.findingMode === 'simple') {
+                                            setPleuralData({...pleuralData, echoFinding: pleuralData.echoFinding ? `${pleuralData.echoFinding}; ${text}` : text});
+                                        } else {
+                                            setPleuralData({...pleuralData, commonEchoFinding: pleuralData.commonEchoFinding ? `${pleuralData.commonEchoFinding}; ${text}` : text});
+                                        }
+                                    }}
+                                    className={`flex-1 py-2 rounded text-sm font-bold ${blueResult.final ? 'bg-sky-600 text-white hover:bg-sky-700' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+                                >
+                                    帶入超音波發現欄位
+                                </button>
+                                <button onClick={resetBlueData} className="text-xs flex items-center gap-1 bg-white border border-slate-300 px-3 rounded hover:bg-slate-100 text-slate-600">
+                                    <RotateCcw size={12}/> 重新評估
+                                </button>
+                            </div>
+                        </div>
+                        );
+                    })()}
+                </div>
+
+                {pleuralData.intent === 'diagnostic' ? (
+                   <div className="mt-4 p-4 border border-yellow-200 bg-yellow-50 rounded space-y-3">
+                      <div>
+                          <label className="label-text text-yellow-800">未執行原因 (Reason)</label>
+                          <select className="input-field" value={pleuralData.noProcReason} onChange={(e) => setPleuralData({...pleuralData, noProcReason: e.target.value})}>
+                             <option value="">(未指定 / None)</option>
+                             {noProcReasonOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                          </select>
+                      </div>
+                      <div>
+                          <label className="label-text text-yellow-800">建議/後續計畫 (Recommendation - 支援手寫)</label>
+                          <TranslationComboBox 
+                             value={pleuralData.recommendation} 
+                             onChange={(val) => setPleuralData({...pleuralData, recommendation: val})}
+                             options={recommendationOptions}
+                             map={{}} 
+                             placeholder="Select or Type recommendation..."
+                          />
+                          <SuggestionChips
+                             options={recommendationOptions}
+                             current={pleuralData.recommendation}
+                             onPick={(val) => setPleuralData({...pleuralData, recommendation: val})}
+                          />
+                      </div>
+                   </div>
+                ) : (
+                   <>
+                    <hr className="my-4"/>
+                    <h3 className="font-bold text-slate-700 mb-2 flex items-center gap-2">
+                        <Syringe size={16}/> 執行處置 (Procedure Execution)
+                    </h3>
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <label className="label-text">術式 (Procedure)</label>
+                            <div className="flex gap-2">
+                                <button onClick={() => setPleuralData({...pleuralData, type: 'pigtail'})} className={`btn-toggle ${pleuralData.type === 'pigtail' ? 'btn-active' : ''}`}>Pigtail</button>
+                                <button onClick={() => setPleuralData({...pleuralData, type: 'aspiration'})} className={`btn-toggle ${pleuralData.type === 'aspiration' ? 'btn-active' : ''}`}>Needle Asp.</button>
+                            </div>
+                        </div>
+                        {pleuralData.type === 'pigtail' && (
+                             <div>
+                                <label className="label-text">置入方法 (Method)</label>
+                                <select className="input-field" value={pleuralData.pigtailMethod} onChange={(e) => setPleuralData({...pleuralData, pigtailMethod: e.target.value})}>
+                                    <option value="one-step">One-step method</option>
+                                    <option value="two-step">Two-step (Seldinger)</option>
+                                </select>
+                             </div>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-4">
+                        <div className="col-span-1">
+                             <label className="label-text font-bold text-teal-800">穿刺側別 (Proc. Side)</label>
+                             <select className="input-field border-teal-300 bg-teal-50" value={pleuralData.procSide} onChange={(e) => setPleuralData({...pleuralData, procSide: e.target.value})}>
+                                 <option value="right">Right</option>
+                                 <option value="left">Left</option>
+                             </select>
+                        </div>
+                        <div className="col-span-1">
+                             <label className="label-text">定位線 (Line)</label>
+                             <select className="input-field" value={pleuralData.line} onChange={(e) => setPleuralData({...pleuralData, line: e.target.value})}>
+                                 {pleuralLineOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                             </select>
+                        </div>
+                        <div className="col-span-1">
+                            <label className="label-text">肋間 (ICS)</label>
+                            <input type="text" className="input-field" value={pleuralData.ics} onChange={(e) => setPleuralData({...pleuralData, ics: e.target.value})} />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 bg-teal-50 p-3 rounded">
+                       <div>
+                         <label className="label-text text-teal-800">抽吸量 (Asp. ml)</label>
+                         <input type="number" className="input-field" value={pleuralData.aspVol} onChange={(e) => setPleuralData({...pleuralData, aspVol: e.target.value})} />
+                       </div>
+                       <div>
+                         <label className="label-text text-teal-800">引流量 (Drain ml)</label>
+                         <input type="number" className="input-field" value={pleuralData.drainVol} onChange={(e) => setPleuralData({...pleuralData, drainVol: e.target.value})} />
+                       </div>
+                    </div>
+                    
+                    <div>
+                         <label className="label-text">顏色/性狀 (Color)</label>
+                         <select className="input-field" value={pleuralData.fluidColor} onChange={(e) => setPleuralData({...pleuralData, fluidColor: e.target.value})}>
+                            {fluidColorOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                         </select>
+                    </div>
+
+                    {pleuralData.type === 'pigtail' && (
+                      <div className="p-4 bg-slate-50 rounded border border-slate-200 grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="label-text">管徑 (Fr)</label>
+                          <select className="input-field" value={pleuralData.catheterSize} onChange={(e) => setPleuralData({...pleuralData, catheterSize: e.target.value})}>
+                            {[8,10,12,14,16,20,24].map(s => <option key={s} value={s}>{s} Fr</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="label-text">深度 (cm)</label>
+                          <input type="number" className="input-field" value={pleuralData.catheterDepth} onChange={(e) => setPleuralData({...pleuralData, catheterDepth: e.target.value})} />
+                        </div>
+                      </div>
+                    )}
+                    
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                           <label className="label-text">過程耐受度 (Tolerance)</label>
+                           <TranslationComboBox 
+                                 value={pleuralData.tolerance} 
+                                 onChange={(val) => setPleuralData({...pleuralData, tolerance: val})}
+                                 options={procedureToleranceOptions}
+                                 map={commonTranslationMap}
+                                 placeholder="Select or Type (e.g. 平順, 咳嗽)..."
+                            />
+                            <SuggestionChips
+                                 options={procedureToleranceOptions}
+                                 current={pleuralData.tolerance}
+                                 onPick={(val) => setPleuralData({...pleuralData, tolerance: val})}
+                            />
+                        </div>
+                        <div>
+                           <label className="label-text">術後超音波 (Post-op)</label>
+                           <select className="input-field" value={pleuralData.postOpEcho} onChange={(e) => setPleuralData({...pleuralData, postOpEcho: e.target.value})}>
+                               {postOpEchoOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                           </select>
+                        </div>
+                    </div>
+                   </>
+                )}
+              </div>
+            )}
+
+            {/* --- CVC TAB --- */}
+            {activeTab === 'cvc' && (
+              <div className="space-y-5">
+                  <div>
+                     <label className="label-text">導管類型 (Catheter Type)</label>
+                     <select className="input-field" value={cvcData.catheterType} onChange={(e) => setCvcData({...cvcData, catheterType: e.target.value})}>
+                        <option value="Single lumen CVC">Single lumen CVC</option>
+                        <option value="Double lumen CVC">Double lumen CVC</option>
+                        <option value="Double lumen catheter (Hickman)">Double lumen (Hickman)</option>
+                        <option value="Double lumen catheter (Perm-cath)">Double lumen (Perm-cath)</option>
+                        <option value="Double lumen catheter (Hemodialysis)">Double lumen (Hemodialysis)</option>
+                     </select>
+                  </div>
+                  <div>
+                     <label className="label-text">置入部位 (Site)</label>
+                     <select className="input-field" value={cvcData.site} onChange={(e) => setCvcData({...cvcData, site: e.target.value})}>
+                        <option value="right internal jugular vein">Right IJV</option>
+                        <option value="left internal jugular vein">Left IJV</option>
+                        <option value="right subclavian vein">Right Subclavian</option>
+                        <option value="left subclavian vein">Left Subclavian</option>
+                        <option value="right femoral vein">Right Femoral</option>
+                        <option value="left femoral vein">Left Femoral</option>
+                     </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="label-text">固定深度 (cm)</label>
+                      <input type="number" className="input-field" value={cvcData.depth} onChange={(e) => setCvcData({...cvcData, depth: e.target.value})} />
+                    </div>
+                     <div>
+                      <label className="label-text">操作時間 (min)</label>
+                      <input type="number" className="input-field" value={cvcData.duration} onChange={(e) => setCvcData({...cvcData, duration: e.target.value})} />
+                    </div>
+                  </div>
+              </div>
+            )}
+
+            {/* --- BRONCH SUITE TAB (Integrated) --- */}
+            {activeTab === 'bronchSuite' && (
+              <div className="space-y-6">
+                
+                {/* 1. Basic Info */}
+                <div className="grid grid-cols-1 gap-4">
+                    <div>
+                       <label className="label-text">診斷 (Diagnosis)</label>
+                       <TranslationComboBox
+                           value={bronchData.diagnosis}
+                           onChange={(val) => setBronchData({...bronchData, diagnosis: val})}
+                           options={bronchDiagnosisOptions}
+                           map={{}}
+                           placeholder="e.g. Pneumonia, Lung Cancer, r/o Foreign body..."
+                       />
+                       <SuggestionChips
+                           options={bronchDiagnosisOptions}
+                           current={bronchData.diagnosis}
+                           onPick={(val) => setBronchData({...bronchData, diagnosis: val})}
+                       />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                           <label className="label-text">麻醉方式 (Anesthesia - 可複選)</label>
+                           <div className="flex flex-wrap gap-2">
+                             {anesthesiaOptions
+                               .filter(opt => !(vocalCordObscuredRoutes[bronchData.route] && opt === 'Local anesthesia with Xylocaine nebulizer inhalation'))
+                               .map(opt => (
+                                <button
+                                    key={opt}
+                                    onClick={() => toggleMultiSelect(bronchData, setBronchData, 'anesthesia', opt)}
+                                    className={`px-3 py-1 rounded-full text-xs text-left border ${bronchData.anesthesia.includes(opt) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                                >
+                                    {opt}
+                                </button>
+                             ))}
+                           </div>
+                        </div>
+                        <div>
+                           <label className="label-text">路徑 (Route)</label>
+                           <select className="input-field" value={bronchData.route} onChange={(e) => setBronchData({...bronchData, route: e.target.value})}>
+                              <option value="oral route">Oral route (native airway)</option>
+                              <option value="nasal route">Nasal route (native airway)</option>
+                              <option value="oral ETT">Oral ETT (intubated)</option>
+                              <option value="nasal ETT">Nasal ETT (intubated)</option>
+                              <option value="tracheostomy tube">Tracheostomy tube</option>
+                           </select>
+                           {vocalCordObscuredRoutes[bronchData.route] && (
+                               <p className="text-xs text-amber-700 mt-1">此路徑會擋住聲門視野，聲帶已自動標記為無法檢查。</p>
+                           )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* 2. Findings (Multi-select + Translation + Custom Rows) */}
+                <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                   <div className="flex justify-between items-center mb-3">
+                      <h3 className="font-bold text-slate-700">氣道發現 (Findings - 支援手寫中文翻譯/複選)</h3>
+                      <button onClick={resetBronchFindings} className="text-xs flex items-center gap-1 bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 text-slate-600"><RotateCcw size={12}/> 重置</button>
+                   </div>
+                   
+                   {/* Standard Segments */}
+                   <div className="space-y-3">
+                     {defaultAirwaySegments.map((item) => (
+                        <div key={item.k} className="grid grid-cols-12 gap-2 items-start">
+                           <span className="col-span-3 text-sm font-medium text-slate-600 text-right pr-2 pt-2">{item.l}</span>
+                           <div className="col-span-9">
+                               <TranslationMultiSelect 
+                                  items={bronchData[item.k]}
+                                  onChange={(val) => handleFindingsChange(item.k, val)}
+                                  onRemove={(val) => removeFinding(item.k, val)}
+                                  suggestions={
+                                    item.k === 'carina' ? ['Well-defined and sharp', 'Widening', 'Blunting', 'Distorted'] :
+                                    item.k === 'vocalCord' ? ['Symmetric and movable', 'Paralysis (Left)', 'Paralysis (Right)'] :
+                                    bronchFindingSuggestions
+                                  }
+                                  map={bronchTranslationMap} // Pass separated map
+                               />
+                           </div>
+                        </div>
+                      ))}
+
+                      {/* Custom Segments */}
+                      {bronchData.customSegments.map((seg) => (
+                          <div key={seg.id} className="grid grid-cols-12 gap-2 items-start bg-yellow-50 p-2 rounded">
+                            <div className="col-span-3 flex justify-end items-center gap-2 pt-1">
+                                <button onClick={() => removeCustomSegment(seg.id)} className="text-red-400 hover:text-red-600"><Trash2 size={14}/></button>
+                                <span className="text-sm font-bold text-indigo-700 text-right">{seg.label}</span>
+                            </div>
+                            <div className="col-span-9">
+                                <TranslationMultiSelect 
+                                    items={seg.findings}
+                                    onChange={(val) => handleCustomFindingsChange(seg.id, val)}
+                                    onRemove={(val) => removeCustomFinding(seg.id, val)}
+                                    suggestions={bronchFindingSuggestions}
+                                    map={bronchTranslationMap}
+                                    placeholder="Specific findings..."
+                                />
+                            </div>
+                          </div>
+                      ))}
+
+                      {/* Add Button with Menu */}
+                      <div className="grid grid-cols-12 gap-2 mt-4 items-center">
+                          <div className="col-span-3 text-right">
+                              <span className="text-sm font-medium text-slate-500">自訂部位:</span>
+                          </div>
+                          <div className="col-span-7">
+                              <TranslationComboBox 
+                                  value={bronchData.newSegmentName}
+                                  onChange={(val) => setBronchData({...bronchData, newSegmentName: val})}
+                                  options={segmentNameSuggestions}
+                                  map={{}}
+                                  placeholder="e.g. RB1, RML/RLL Carina..."
+                              />
+                          </div>
+                          <div className="col-span-2">
+                              <button onClick={addCustomSegment} className="w-full flex items-center justify-center gap-1 text-sm bg-indigo-600 text-white py-1.5 rounded hover:bg-indigo-700">
+                                  <Plus size={16}/> 新增
+                              </button>
+                          </div>
+                      </div>
+
+                   </div>
+                </div>
+
+                {/* 3. Base Procedures & Tolerance */}
+                <div className="grid grid-cols-1 gap-4">
+                    <div className="flex items-center justify-between bg-teal-50 border border-teal-200 rounded p-3">
+                        <div className="text-sm text-teal-800">
+                            <span className="font-bold">快速套用：</span>單純氣道廓清 (Pulmonary Toilet) — 一鍵帶入常用設定
+                        </div>
+                        <button onClick={applyPulmonaryToiletPreset} className="text-xs font-bold bg-teal-600 text-white px-3 py-1.5 rounded hover:bg-teal-700 whitespace-nowrap">
+                            套用組套
+                        </button>
+                    </div>
+                    <div>
+                       <label className="label-text">基本處置 (Base Procedures)</label>
+                       <div className="flex flex-wrap gap-2">
+                           {['Biopsy', 'Brushing', 'Bronchial Washing', 'Bronchial Toilet', 'Foreign body removal'].map(proc => (
+                               <button 
+                                   key={proc}
+                                   onClick={() => toggleMultiSelect(bronchData, setBronchData, 'proceduresDone', proc)}
+                                   className={`px-3 py-1 rounded-full text-xs border ${bronchData.proceduresDone.includes(proc) ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                               >
+                                   {proc}
+                               </button>
+                           ))}
+                       </div>
+                       {bronchData.proceduresDone.length > 0 && (
+                           <div className="mt-2">
+                               <label className="label-text text-xs text-slate-500">處置部位 (Procedure Location — 上面選的處置是對哪個位置做的)</label>
+                               <TranslationComboBox
+                                   value={bronchData.procedureLocation}
+                                   onChange={(val) => setBronchData({...bronchData, procedureLocation: val})}
+                                   options={segmentNameSuggestions}
+                                   map={{}}
+                                   placeholder="e.g. Right Upper Lobe, RB3..."
+                               />
+                               <SuggestionChips
+                                   options={segmentNameSuggestions}
+                                   current={bronchData.procedureLocation}
+                                   onPick={(val) => setBronchData({...bronchData, procedureLocation: val})}
+                               />
+                           </div>
+                       )}
+                    </div>
+                    <div>
+                       <label className="label-text">過程耐受度 (Tolerance)</label>
+                       <TranslationComboBox 
+                             value={bronchData.tolerance} 
+                             onChange={(val) => setBronchData({...bronchData, tolerance: val})}
+                             options={procedureToleranceOptions}
+                             map={commonTranslationMap}
+                             placeholder="Select or Type (e.g. 平順, 咳嗽)..."
+                        />
+                        <SuggestionChips
+                             options={procedureToleranceOptions}
+                             current={bronchData.tolerance}
+                             onPick={(val) => setBronchData({...bronchData, tolerance: val})}
+                        />
+                    </div>
+                </div>
+
+                {/* 4. EBUS Section Toggle */}
+                <div className={`border rounded-lg overflow-hidden transition-all ${bronchData.hasEBUS ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200'}`}>
+                    <div className="p-3 flex items-center justify-between cursor-pointer bg-slate-100 hover:bg-slate-200" onClick={() => setBronchData({...bronchData, hasEBUS: !bronchData.hasEBUS})}>
+                        <div className="flex items-center gap-2 font-bold text-slate-700">
+                             {bronchData.hasEBUS ? <MinusSquare size={16} className="text-indigo-600"/> : <PlusSquare size={16}/>}
+                             附加 EBUS 檢查
+                        </div>
+                        {bronchData.hasEBUS && <span className="text-xs bg-indigo-600 text-white px-2 py-0.5 rounded">Enabled</span>}
+                    </div>
+                    
+                    {bronchData.hasEBUS && (
+                        <div className="p-4 space-y-3">
+                             <div>
+                                 <label className="label-text text-indigo-800">EBUS 類型 (Type)</label>
+                                 <div className="flex gap-2">
+                                     <button onClick={() => setEbusData({...ebusData, type: 'CP-EBUS'})} className={`flex-1 py-1 px-2 rounded text-sm border ${ebusData.type === 'CP-EBUS' ? 'bg-indigo-600 text-white' : 'bg-white'}`}>CP-EBUS (TBNA)</button>
+                                     <button onClick={() => setEbusData({...ebusData, type: 'Radial EBUS'})} className={`flex-1 py-1 px-2 rounded text-sm border ${ebusData.type === 'Radial EBUS' ? 'bg-indigo-600 text-white' : 'bg-white'}`}>Radial EBUS (Miniprobe)</button>
+                                 </div>
+                             </div>
+                             
+                             {ebusData.type === 'CP-EBUS' ? (
+                                 <div className="grid grid-cols-2 gap-4">
+                                     <div>
+                                         <label className="label-text">淋巴結位置 (Station)</label>
+                                         <TranslationComboBox
+                                             value={ebusData.station}
+                                             onChange={(val) => setEbusData({...ebusData, station: val})}
+                                             options={ebusStationOptions}
+                                             map={{}}
+                                             placeholder="Select or type station..."
+                                         />
+                                         <SuggestionChips
+                                             options={ebusStationOptions}
+                                             current={ebusData.station}
+                                             onPick={(val) => setEbusData({...ebusData, station: val})}
+                                         />
+                                     </div>
+                                     <div>
+                                         <label className="label-text">針具/次數 (Needle)</label>
+                                         <div className="flex gap-2">
+                                            <input type="text" className="input-field w-1/2" placeholder="22G" value={ebusData.needle} onChange={(e) => setEbusData({...ebusData, needle: e.target.value})}/>
+                                            <input type="text" className="input-field w-1/2" placeholder="Passes" value={ebusData.passes} onChange={(e) => setEbusData({...ebusData, passes: e.target.value})}/>
+                                         </div>
+                                     </div>
+                                 </div>
+                             ) : (
+                                 <div className="grid grid-cols-2 gap-4">
+                                     <div>
+                                         <label className="label-text">病灶位置 (Location)</label>
+                                         <TranslationComboBox
+                                             value={ebusData.lesionLoc}
+                                             onChange={(val) => setEbusData({...ebusData, lesionLoc: val})}
+                                             options={lobeLocationOptions}
+                                             map={{}}
+                                             placeholder="Select or type location..."
+                                         />
+                                         <SuggestionChips
+                                             options={lobeLocationOptions}
+                                             current={ebusData.lesionLoc}
+                                             onPick={(val) => setEbusData({...ebusData, lesionLoc: val})}
+                                         />
+                                     </div>
+                                     <div>
+                                         <label className="label-text">探頭位置 (Probe Pos)</label>
+                                         <select className="input-field" value={ebusData.probePos} onChange={(e) => setEbusData({...ebusData, probePos: e.target.value})}>
+                                             <option value="within">Within the lesion</option>
+                                             <option value="adjacent to">Adjacent to the lesion</option>
+                                         </select>
+                                     </div>
+                                 </div>
+                             )}
+
+                             <div>
+                                 <div className="flex items-center justify-between">
+                                     <label className="label-text">超音波影像 (US Pattern - 可選/寫)</label>
+                                     <button onClick={() => setShowEbusInfo(!showEbusInfo)} className="text-xs text-sky-600 underline hover:text-sky-800 mb-1">
+                                         {showEbusInfo ? '收合說明' : '這些代表什麼意思？'}
+                                     </button>
+                                 </div>
+                                 <TranslationComboBox 
+                                     value={ebusData.echoPattern} 
+                                     onChange={(val) => setEbusData({...ebusData, echoPattern: val})}
+                                     options={ebusData.type === 'CP-EBUS' ? ebusLymphNodeOptions : ebusRadialOptions}
+                                     map={{}}
+                                     placeholder="Select or type..."
+                                 />
+                                 <SuggestionChips
+                                     options={ebusData.type === 'CP-EBUS' ? ebusLymphNodeOptions : ebusRadialOptions}
+                                     current={ebusData.echoPattern}
+                                     onPick={(val) => setEbusData({...ebusData, echoPattern: val})}
+                                 />
+                                 {showEbusInfo && (
+                                     ebusData.type === 'CP-EBUS' ? (
+                                         <div className="mt-2 p-3 bg-sky-50 border border-sky-200 rounded text-xs text-slate-700 space-y-1.5">
+                                             <div className="font-bold text-sky-800">淋巴結超音波特徵意義（惡性度預測，Fujiwara分類）</div>
+                                             <div><span className="font-bold">Shape（形狀）：</span>Round 比 Oval 更偏向惡性</div>
+                                             <div><span className="font-bold">Margin（邊界）：</span>Distinct 比 Indistinct 更偏向惡性（與直覺相反）</div>
+                                             <div><span className="font-bold">Echogenicity（回音質地）：</span>Heterogeneous 比 Homogeneous 更偏向惡性</div>
+                                             <div><span className="font-bold">CHS（中央淋巴門結構）：</span>結節中央的線狀高回音構造，代表正常淋巴門血管脂肪組織仍在；結構消失（absence）多數研究認為偏向惡性，但文獻不完全一致</div>
+                                             <div><span className="font-bold">CNS（凝固性壞死徵象）：</span>結節內無血流的無回音區，代表壞死組織；並非癌症專屬——結核性淋巴結炎（乾酪性壞死）也常出現，需一併鑑別</div>
+                                         </div>
+                                     ) : (
+                                         <div className="mt-2 p-3 bg-sky-50 border border-sky-200 rounded text-xs text-slate-700 space-y-1.5">
+                                             <div className="font-bold text-sky-800">Radial EBUS 周邊病灶影像意義</div>
+                                             <div><span className="font-bold">Concentric（同心圓）：</span>探頭周圍呈同心圓層狀回音，通常代表探頭確實位於病灶內，切片診斷率較高</div>
+                                             <div><span className="font-bold">Eccentric / non-concentric（偏心）：</span>回音不對稱分布，代表探頭可能只碰到病灶邊緣，診斷率較低</div>
+                                             <div><span className="font-bold">Air bronchogram（空氣支氣管徵）：</span>病灶內看到通氣的支氣管回音，代表氣道尚通暢，通常伴隨較高切片診斷率</div>
+                                             <div><span className="font-bold">Snowstorm appearance（雪花樣）：</span>正常充氣肺組織的背景回音</div>
+                                             <div><span className="font-bold">Blizzard sign（暴風雪徵象）：</span>比雪花樣訊號更強、範圍更大的白化訊號，用來定位毛玻璃樣病灶 (GGO) 的切片位置</div>
+                                         </div>
+                                     )
+                                 )}
+                             </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* 5. BAL Section Toggle */}
+                <div className={`border rounded-lg overflow-hidden transition-all ${bronchData.hasBAL ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}`}>
+                    <div className="p-3 flex items-center justify-between cursor-pointer bg-slate-100 hover:bg-slate-200" onClick={() => setBronchData({...bronchData, hasBAL: !bronchData.hasBAL})}>
+                        <div className="flex items-center gap-2 font-bold text-slate-700">
+                             {bronchData.hasBAL ? <MinusSquare size={16} className="text-emerald-600"/> : <PlusSquare size={16}/>}
+                             附加 BAL (肺泡灌洗)
+                        </div>
+                        {bronchData.hasBAL && <span className="text-xs bg-emerald-600 text-white px-2 py-0.5 rounded">Enabled</span>}
+                    </div>
+                    
+                    {bronchData.hasBAL && (
+                        <div className="p-4 space-y-3">
+                             <div className="grid grid-cols-2 gap-4">
+                                 <div>
+                                     <label className="label-text">灌洗部位 (Site - 可選/寫)</label>
+                                     <TranslationComboBox 
+                                        value={balData.site}
+                                        onChange={(val) => setBalData({...balData, site: val})}
+                                        options={lobeLocationOptions}
+                                        map={{}}
+                                        placeholder="Target site..."
+                                     />
+                                     <SuggestionChips
+                                        options={lobeLocationOptions}
+                                        current={balData.site}
+                                        onPick={(val) => setBalData({...balData, site: val})}
+                                     />
+                                 </div>
+                                 <div>
+                                     <label className="label-text">外觀 (Appearance)</label>
+                                     <select className="input-field" value={balData.appearance} onChange={(e) => setBalData({...balData, appearance: e.target.value})}>
+                                         <option value="clear">Clear</option>
+                                         <option value="mildly cloudy">Mildly cloudy</option>
+                                         <option value="foamy and cloudy">Foamy & Cloudy</option>
+                                         <option value="bloody">Bloody</option>
+                                     </select>
+                                 </div>
+                             </div>
+                             <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="label-text">注入 (Instilled)</label>
+                                    <input type="number" className="input-field" value={balData.instilled} onChange={(e) => setBalData({...balData, instilled: e.target.value})}/>
+                                </div>
+                                <div>
+                                    <label className="label-text">回收 (Retrieved)</label>
+                                    <input type="number" className="input-field" value={balData.retrieved} onChange={(e) => setBalData({...balData, retrieved: e.target.value})}/>
+                                </div>
+                             </div>
+                             <div>
+                                <label className="label-text">BAL 送檢 (Specimen - 可選/寫)</label>
+                                <TranslationComboBox 
+                                    value={balData.sentFor}
+                                    onChange={(val) => setBalData({...balData, sentFor: val})}
+                                    options={[
+                                        'Routine, Cytology, Bacteria', 
+                                        'Cytology, Bacteria, TB, Fungus', 
+                                        'Full set (Bacteria, TB, Fungus, PCP, Virus)',
+                                        'Galactomannan'
+                                    ]}
+                                    map={{}}
+                                    placeholder="Tests..."
+                                />
+                             </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* 6. Summary */}
+                <div className="grid grid-cols-2 gap-4">
+                    <div>
+                        <label className="label-text">送檢項目 (General Specimen)</label>
+                        <div className="flex flex-wrap gap-2">
+                            {['Pathology', 'Cytology', 'TB/ Bact Culture', 'Virus'].map(spec => (
+                                <button 
+                                    key={spec}
+                                    onClick={() => toggleMultiSelect(bronchData, setBronchData, 'specimenSent', spec)}
+                                    className={`px-3 py-1 rounded-full text-xs border ${bronchData.specimenSent.includes(spec) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                                >
+                                    {spec}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div>
+                         <label className="label-text">出血程度 (Bleeding)</label>
+                         <div className="flex flex-wrap gap-2 mb-3">
+                             {['None', 'Oozing / minimal bleeding', 'Moderate bleeding', 'Active / pulsatile bleeding', 'Old blood only'].map(m => (
+                                 <button
+                                     key={m}
+                                     onClick={() => toggleMultiSelect(bronchData, setBronchData, 'bleeding', m)}
+                                     className={`px-3 py-1 rounded-full text-xs border ${bronchData.bleeding.includes(m) ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                                 >
+                                     {m}
+                                 </button>
+                             ))}
+                         </div>
+                         <label className="label-text">止血方式 (Hemostasis - 可複選)</label>
+                         <div className="flex flex-wrap gap-2 mb-2">
+                             {['Not required', 'Epinephrine spraying', 'Cold saline', 'Wedge compression', 'APC'].map(m => (
+                                 <button
+                                     key={m}
+                                     onClick={() => toggleMultiSelect(bronchData, setBronchData, 'hemostasis', m)}
+                                     className={`px-3 py-1 rounded-full text-xs border ${bronchData.hemostasis.includes(m) ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-600 border-slate-300'}`}
+                                 >
+                                     {m}
+                                 </button>
+                             ))}
+                         </div>
+                         <label className="label-text text-xs text-slate-500">止血位置 (Location)</label>
+                         <TranslationComboBox
+                             value={bronchData.hemostasisLocation}
+                             onChange={(val) => setBronchData({...bronchData, hemostasisLocation: val})}
+                             options={segmentNameSuggestions}
+                             map={{}}
+                             placeholder="e.g. RML Orifice, RB3..."
+                         />
+                         <SuggestionChips
+                             options={segmentNameSuggestions}
+                             current={bronchData.hemostasisLocation}
+                             onPick={(val) => setBronchData({...bronchData, hemostasisLocation: val})}
+                         />
+                    </div>
+                </div>
+
+              </div>
+            )}
+
+          </div>
+
+          {/* Preview Section */}
+          <div className="w-full lg:w-2/5 bg-slate-100 p-6 flex flex-col border-l border-slate-200 shadow-xl z-10">
+            <h3 className="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+              <FileText className="text-teal-600" /> 報告預覽 (Preview)
+            </h3>
+            
+            <div className="flex-1 bg-white p-4 rounded shadow-sm border border-slate-300 overflow-y-auto font-mono text-sm leading-relaxed whitespace-pre-wrap select-text">
+              {getCurrentReport()}
+            </div>
+
+            <button 
+              onClick={handleCopy}
+              className={`mt-4 py-3 px-6 rounded font-bold text-white shadow transition-all flex items-center justify-center gap-2 ${copied ? 'bg-green-600 hover:bg-green-700' : 'bg-teal-600 hover:bg-teal-700'}`}
+            >
+              {copied ? (
+                <>
+                  <CheckCircle size={20} /> 已複製到剪貼簿!
+                </>
+              ) : (
+                <>
+                  <Clipboard size={20} /> 複製報告 (Copy)
+                </>
+              )}
+            </button>
+          </div>
+
+        </main>
+      </div>
+
+      <style>{`
+        .label-text {
+            display: block;
+            font-size: 0.875rem; /* text-sm */
+            font-weight: 500;
+            color: #475569; /* text-slate-600 */
+            margin-bottom: 0.25rem;
+        }
+        .input-field {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #cbd5e1; /* border-slate-300 */
+            border-radius: 0.25rem;
+            background-color: white;
+            outline: none;
+        }
+        .input-field:focus {
+            border-color: #14b8a6; /* teal-500 */
+            ring: 2px solid #14b8a6;
+        }
+        .btn-toggle {
+            flex: 1;
+            padding: 0.5rem 0.75rem;
+            border-radius: 0.25rem;
+            font-size: 0.875rem;
+            border: 1px solid #cbd5e1;
+            transition: all 0.2s;
+        }
+        .btn-active {
+            background-color: #ccfbf1; /* teal-100 */
+            border-color: #14b8a6; /* teal-500 */
+            color: #115e59; /* teal-800 */
+            font-weight: 700;
+        }
+      `}</style>
+    </div>
+  );
+};
+
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+</script>
+</body>
+</html>
