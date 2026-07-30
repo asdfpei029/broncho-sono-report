@@ -46,7 +46,7 @@ const App = () => {
   const [activeTab, setActiveTab] = useState('pleural');
   const [copied, setCopied] = useState(false);
   const [restored, setRestored] = useState(false);
-  const version = "1.10.0";
+  const version = "1.11.0";
 
   // --- 翻譯字典 (Translation Maps) ---
   
@@ -376,7 +376,7 @@ const App = () => {
     hasEBUS: false,
     hasBAL: false,
     diagnosis: '',
-    status: 'Endotracheal Tube and Mechanical Ventilation',
+    status: 'Spontaneous breathing (awake / sedated)',
     anesthesia: ['Local anesthesia with 2% Xylocaine spray'],
     route: 'oral route',
     tolerance: 'smoothly',
@@ -578,20 +578,46 @@ const App = () => {
     'tracheostomy tube': 'Not examined (Via Tracheostomy)',
   };
 
-  // --- Effect: Auto update Vocal Cord finding when route bypasses the glottis ---
+  // Suggested Patient Status options (freely editable — this is a combo
+  // box, not a locked dropdown).
+  const patientStatusOptions = [
+    'Spontaneous breathing (awake / sedated)',
+    'Spontaneous breathing via nasal cannula / face mask O2',
+    'Non-invasive ventilation (NIV)',
+    'Endotracheal Tube and Mechanical Ventilation',
+    'Tracheostomy and Mechanical Ventilation',
+  ];
+
+  // A sensible default status for each route — only applied automatically
+  // when the current status is still empty or matches one of the known
+  // defaults, so it never overwrites something the user typed by hand.
+  const routeStatusDefaults = {
+    'oral route': 'Spontaneous breathing (awake / sedated)',
+    'nasal route': 'Spontaneous breathing (awake / sedated)',
+    'oral ETT': 'Endotracheal Tube and Mechanical Ventilation',
+    'nasal ETT': 'Endotracheal Tube and Mechanical Ventilation',
+    'tracheostomy tube': 'Tracheostomy and Mechanical Ventilation',
+  };
+
+  // --- Effect: Auto update Vocal Cord finding + suggested Patient Status
+  // when route changes. Both are still freely editable afterward — this
+  // only sets a starting point, it never fights a value you typed by hand.
   useEffect(() => {
     const obscuredLabel = vocalCordObscuredRoutes[bronchData.route];
-    if (obscuredLabel) {
-        setBronchData(prev => ({
-          ...prev,
-          vocalCord: [obscuredLabel],
-          anesthesia: prev.anesthesia.filter(a => a !== 'Local anesthesia with Xylocaine nebulizer inhalation'),
-        }));
-    } else {
-        if (bronchData.vocalCord[0] && bronchData.vocalCord[0].startsWith('Not examined')) {
-            setBronchData(prev => ({...prev, vocalCord: ['Symmetric and movable']}));
-        }
-    }
+    const suggestedStatus = routeStatusDefaults[bronchData.route];
+    setBronchData(prev => {
+      const next = { ...prev };
+      if (obscuredLabel) {
+        next.vocalCord = [obscuredLabel];
+        next.anesthesia = prev.anesthesia.filter(a => a !== 'Local anesthesia with Xylocaine nebulizer inhalation');
+      } else if (prev.vocalCord[0] && prev.vocalCord[0].startsWith('Not examined')) {
+        next.vocalCord = ['Symmetric and movable'];
+      }
+      if (suggestedStatus && (!prev.status || patientStatusOptions.includes(prev.status))) {
+        next.status = suggestedStatus;
+      }
+      return next;
+    });
   }, [bronchData.route]);
 
   // --- Helpers ---
@@ -1549,6 +1575,21 @@ Route: ${routeReportText}.
                            options={bronchDiagnosisOptions}
                            current={bronchData.diagnosis}
                            onPick={(val) => setBronchData({...bronchData, diagnosis: val})}
+                       />
+                    </div>
+                    <div>
+                       <label className="label-text">病人狀態 (Patient Status — 會依 Route 自動帶入，仍可自由修改)</label>
+                       <TranslationComboBox
+                           value={bronchData.status}
+                           onChange={(val) => setBronchData({...bronchData, status: val})}
+                           options={patientStatusOptions}
+                           map={{}}
+                           placeholder="e.g. Spontaneous breathing, ETT and Mechanical Ventilation..."
+                       />
+                       <SuggestionChips
+                           options={patientStatusOptions}
+                           current={bronchData.status}
+                           onPick={(val) => setBronchData({...bronchData, status: val})}
                        />
                     </div>
                     <div className="grid grid-cols-2 gap-4">
