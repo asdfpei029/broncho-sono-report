@@ -46,7 +46,7 @@ const App = () => {
   const [activeTab, setActiveTab] = useState('pleural');
   const [copied, setCopied] = useState(false);
   const [restored, setRestored] = useState(false);
-  const version = "1.11.0";
+  const version = "1.12.0";
 
   // --- 翻譯字典 (Translation Maps) ---
   
@@ -110,8 +110,8 @@ const App = () => {
   const commonTranslationMap = {
     "平順": "smoothly",
     "咳嗽": "with intermittent coughing",
-    "不配合": "poorly due to patient not cooperative",
-    "無法配合": "poorly due to patient not cooperative"
+    "不配合": "poorly due to the patient being uncooperative",
+    "無法配合": "poorly due to the patient being uncooperative"
   };
 
   // --- Mappings & Options ---
@@ -198,7 +198,7 @@ const App = () => {
     "with mild chest discomfort", 
     "poorly due to severe coughing",
     "poorly due to dyspnea",
-    "poorly due to patient not cooperative",
+    "poorly due to the patient being uncooperative",
     "with desaturation but recovered"
   ];
 
@@ -713,14 +713,14 @@ const App = () => {
     let findingsSection = "";
 
     if (pleuralData.findingMode === 'simple') {
-        const baseFinding = `${pleuralData.side} side ${pleuralData.effusionAmount} amount ${pleuralData.septation} pleural effusion`;
+        const baseFinding = `a ${pleuralData.effusionAmount} amount of ${pleuralData.septation} pleural effusion on the ${pleuralData.side} side`;
         findingsSection = pleuralData.echoFinding 
             ? `${baseFinding} with ${pleuralData.echoFinding}` 
             : baseFinding;
     } else {
         // Separate Mode
-        const rightPart = `right side ${pleuralData.rightAmount} amount ${pleuralData.rightNature} pleural effusion${pleuralData.rightEchoFinding ? ` with ${pleuralData.rightEchoFinding}` : ''}`;
-        const leftPart = `left side ${pleuralData.leftAmount} amount ${pleuralData.leftNature} pleural effusion${pleuralData.leftEchoFinding ? ` with ${pleuralData.leftEchoFinding}` : ''}`;
+        const rightPart = `a ${pleuralData.rightAmount} amount of ${pleuralData.rightNature} pleural effusion on the right side${pleuralData.rightEchoFinding ? ` with ${pleuralData.rightEchoFinding}` : ''}`;
+        const leftPart = `a ${pleuralData.leftAmount} amount of ${pleuralData.leftNature} pleural effusion on the left side${pleuralData.leftEchoFinding ? ` with ${pleuralData.leftEchoFinding}` : ''}`;
         findingsSection = `${rightPart}, and ${leftPart}`;
         
         // Append Common Finding in Separate Mode
@@ -729,7 +729,7 @@ const App = () => {
         }
     }
 
-    const baseStart = `Under ${pleuralData.position} position, chest sono revealed ${findingsSection}.`;
+    const baseStart = `In the ${pleuralData.position} position, chest sonography revealed ${findingsSection}.`;
     
     if (pleuralData.intent === 'diagnostic') {
         let report = baseStart;
@@ -740,19 +740,20 @@ const App = () => {
         return report;
     }
 
-    const procBase = ` After local anesthesia, thoracocentesis under ultrasound guidance was performed over ${pleuralData.procSide} ${pleuralData.ics} ICS at ${pleuralData.line}.`;
+    const procBase = ` After local anesthesia, thoracocentesis under ultrasound guidance was performed over the ${pleuralData.procSide} ${pleuralData.ics} ICS at the ${pleuralData.line}.`;
     let detailText = "";
     
     let volStrParts = [];
     if (pleuralData.aspVol && pleuralData.aspVol !== '0') volStrParts.push(`${pleuralData.aspVol} mL for aspiration`);
     if (pleuralData.drainVol && pleuralData.drainVol !== '0') volStrParts.push(`${pleuralData.drainVol} mL for drainage`);
     const volStr = volStrParts.length > 0 ? volStrParts.join(" and ") : "no fluid";
+    const collectVerb = volStrParts.length > 1 ? "were" : "was";
 
     if (pleuralData.type === 'pigtail') {
-      const methodText = pleuralData.pigtailMethod === 'one-step' ? 'one-step method' : 'two-step method (Seldinger technique)';
-      detailText = ` Then, a pig-tail catheter, ${pleuralData.catheterSize} Fr., was inserted over the same route via ${methodText} and fixed at ${pleuralData.catheterDepth} cm. ${volStr} of ${pleuralData.fluidColor} pleural fluid was collected.`;
+      const methodText = pleuralData.pigtailMethod === 'one-step' ? 'the one-step method' : 'the two-step method (Seldinger technique)';
+      detailText = ` Then, a pig-tail catheter, ${pleuralData.catheterSize} Fr., was inserted over the same route via ${methodText} and fixed at ${pleuralData.catheterDepth} cm. ${volStr} of ${pleuralData.fluidColor} pleural fluid ${collectVerb} collected.`;
     } else {
-      detailText = ` ${volStr} of ${pleuralData.fluidColor} pleural fluid was collected.`;
+      detailText = ` ${volStr} of ${pleuralData.fluidColor} pleural fluid ${collectVerb} collected.`;
     }
 
     const endText = ` The procedure went ${pleuralData.tolerance}. Post-procedure sonography showed ${pleuralData.postOpEcho}.`;
@@ -761,7 +762,7 @@ const App = () => {
   };
 
   const generateCvcReport = () => {
-    return `Under ${cvcData.position} position, ${cvcData.site} was identified and was compressible by an ultrasound probe. After skin preparation, local anesthesia was given and the vein was punctured after ultrasound localization. A guidewire was sent through the needle. After skin dilation, a ${cvcData.catheterType} was advanced. The guidewire was removed and the catheter was fixed at ${cvcData.depth} cm. The whole procedure took about ${cvcData.duration} minutes. Post-procedure CXR confirmed the tip position.`;
+    return `In the ${cvcData.position} position, the ${cvcData.site} was identified and confirmed compressible under ultrasound probe pressure. After skin preparation, local anesthesia was given and the vein was punctured under ultrasound guidance. A guidewire was passed through the needle. After skin dilation, a ${cvcData.catheterType} was advanced over the guidewire, which was then removed, and the catheter was fixed at ${cvcData.depth} cm. The whole procedure took about ${cvcData.duration} minutes. Post-procedure CXR confirmed the tip position.`;
   };
 
   const generateCombinedBronchReport = () => {
